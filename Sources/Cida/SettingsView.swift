@@ -852,7 +852,7 @@ private struct GlobalShortcutRow: View {
     }
     if feedback == .rejected { return "这个组合已被占用，换一个" }
     switch action {
-    case .showPanel: return "打开面板，授权后自动带入选中文字"
+    case .showPanel: return "授权后自动取词。支持系统服务的 App 可按 ⇧⌘E 免授权取词"
     case .captureText: return "框选屏幕文字并翻译"
     case .translationLayer: return "授权后在原处翻译，加 ⇧ 翻译整窗。未授权时打开翻译面板"
     case .improveSelection: return "打开改进面板，授权后直接替换选中文字"

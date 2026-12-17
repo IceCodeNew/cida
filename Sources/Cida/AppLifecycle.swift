@@ -76,6 +76,13 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
     )
   }()
   private var configurationChangeObserver: NSObjectProtocol?
+  private lazy var selectionService = SelectionService { [weak self] text in
+    guard let self, !isCapturing, !isReadingSelection else { return false }
+    recoverAPIKeyIfNeeded()
+    model.importSelection(text, explicit: true)
+    showPanel()
+    return true
+  }
   private lazy var selectionTargetPID: @MainActor @Sendable () -> pid_t? = {
     [access = launchOptions.selectionAccess] in SelectedText.authorizedFrontmostPID(using: access)
   }
@@ -152,6 +159,7 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
       }
     )
     self.panelController = panelController
+    if !launchOptions.isAutomation { NSApp.servicesProvider = selectionService }
     if let logURL = launchOptions.lifecycleLogURL {
       lifecycleLog = AutomationLifecycleLog(url: logURL)
       lifecycleLog?.observe(panel: panelController.panel)

@@ -148,7 +148,7 @@ class CidaSettings extends HTMLElement {
     // captures text, with 显示辞达 and 原处翻译 cleared.
     const unset = `<span class="link">恢复默认</span><span class="chip unset">未设置</span>`;
     const perApp = is("grants", "per-app");
-    const panelCaption = "打开面板，授权后自动带入选中文字";
+    const panelCaption = "授权后自动取词。支持系统服务的 App 可按 ⇧⌘E 免授权取词";
     const shortcut = is("shortcut", "recording")
       ? row("显示辞达", "⌫ 不设置 · Esc 取消", `<span class="chip recording">按下新组合…</span>`, "end")
       : is("shortcut", "custom")

@@ -58,6 +58,94 @@ final class SelectionImportTests: XCTestCase {
     XCTAssertEqual(service.requests.count, 1, "No second request for the same selection")
   }
 
+  func testServiceRestoresClearedTextEvenWhenSelectionMatchesThePreviousResult() async throws {
+    let service = RecordingStreamingService()
+    let model = AppModel(service: service, selectionAccess: .fixed(granted: false))
+    let board = privatePasteboard()
+    board.setString("Cida test.", forType: .string)
+    let provider = SelectionService { model.importSelection($0, explicit: true) }
+    for _ in 0..<2 {
+      model.inputText = ""
+      var error: NSString?
+      provider.processSelection(board, userData: nil, error: &error)
+      XCTAssertNil(error)
+      XCTAssertEqual(model.inputText, "Cida test.")
+      try await waitUntil { model.result?.phase == .completed }
+    }
+    XCTAssertEqual(service.requests.map(\.text), ["Cida test.", "Cida test."])
+  }
+
+  func testDeclaredServiceDeliversNativeSelectionAndHandlesAdvertisedTypes() throws {
+    let root = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("Resources/Cida-Info.plist"))
+    let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    let entry = try XCTUnwrap((plist["NSServices"] as? [[String: Any]])?.first)
+    XCTAssertEqual(entry["NSPortName"] as? String, plist["CFBundleExecutable"] as? String)
+    XCTAssertEqual(entry["NSKeyEquivalent"] as? [String: String], ["default": "E"])
+    XCTAssertNil(entry["NSReturnTypes"])
+    XCTAssertTrue(SelectionService.instancesRespond(
+      to: NSSelectorFromString("\(try XCTUnwrap(entry["NSMessage"] as? String)):userData:error:")))
+
+    let types = try XCTUnwrap(entry["NSSendTypes"] as? [String]).map { NSPasteboard.PasteboardType($0) }
+    let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 80))
+    editor.string = "prefix Cida test. suffix"
+    let range = (editor.string as NSString).range(of: "Cida test.")
+    editor.setSelectedRange(range)
+    let sendType = try XCTUnwrap(types.first { editor.validRequestor(forSendType: $0, returnType: nil) != nil })
+    let board = privatePasteboard()
+    XCTAssertTrue(editor.writeSelection(to: board, types: [sendType]))
+
+    var received: String?
+    var error: NSString?
+    SelectionService { received = $0; return true }.processSelection(board, userData: nil, error: &error)
+    XCTAssertNil(error)
+    XCTAssertEqual(received, "Cida test.")
+    XCTAssertEqual(editor.selectedRange(), range)
+
+    for type in types {
+      board.clearContents()
+      board.setString("  选中文字\n ", forType: type)
+      let count = board.changeCount
+      received = nil
+      SelectionService { received = $0; return true }.processSelection(board, userData: nil, error: &error)
+      XCTAssertNil(error)
+      XCTAssertEqual(received, "选中文字")
+      XCTAssertEqual(board.changeCount, count)
+    }
+  }
+
+  func testServiceRejectsInvalidSensitiveGeneralFileAndBusySubmissions() {
+    let board = privatePasteboard()
+    let rejecting = SelectionService { _ in XCTFail("Unexpected selection"); return false }
+    @MainActor func reject(_ target: NSPasteboard = board, prepare: () -> Void = {}) {
+      if target.name != .general { target.clearContents() }
+      prepare()
+      var error: NSString?
+      rejecting.processSelection(target, userData: nil, error: &error)
+      XCTAssertNotNil(error)
+    }
+    reject()
+    reject(.general)
+    for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.SensitiveType"] {
+      reject { board.setString("secret", forType: .string); board.setData(Data(), forType: .init(marker)) }
+    }
+    reject { board.setString(" \n\t　", forType: .string) }
+    reject { board.setData(Data([1, 2]), forType: .png) }
+    reject {
+      let file = NSPasteboardItem()
+      file.setString("file:///tmp/report.txt", forType: .fileURL)
+      file.setString("report.txt", forType: .string)
+      board.writeObjects([file])
+    }
+
+    board.clearContents()
+    board.setString("valid", forType: .string)
+    var busyError: NSString?
+    SelectionService { _ in false }.processSelection(board, userData: nil, error: &busyError)
+    XCTAssertEqual(busyError, "辞达正忙，请稍后再试")
+  }
+
   func testNoSelectionForgetsTheLastOneSoItCanBeBroughtInAgain() async throws {
     let service = RecordingStreamingService()
     let model = AppModel(service: service)

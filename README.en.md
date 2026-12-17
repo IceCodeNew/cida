@@ -53,7 +53,7 @@ Manage permissions in Settings → 快捷键. On macOS 27.3 and later, System & 
 
 | Permission | With it | Without it |
 | --- | --- | --- |
-| Accessibility / System & App Protection Override | <kbd>⌥</kbd> <kbd>A</kbd> imports selections; <kbd>⌥</kbd> <kbd>D</kbd> translates in place; <kbd>⌥</kbd> <kbd>F</kbd> improves and replaces | ⌥A opens the panel, ⌥D and ⇧⌥D open Translate, and ⌥F opens Improve |
+| Accessibility / System & App Protection Override | <kbd>⌥</kbd> <kbd>A</kbd> imports selections; <kbd>⌥</kbd> <kbd>D</kbd> translates in place; <kbd>⌥</kbd> <kbd>F</kbd> improves and replaces | ⌥A opens the panel, ⌥D and ⇧⌥D open Translate, and ⌥F opens Improve. Apps supporting macOS Services can send selections with ⇧⌘E |
 | Screen Recording | <kbd>⌥</kbd> <kbd>S</kbd> translates text on screen; in-place translations can follow vertical scrolling | No screenshot translation; in-place translations return after scrolling stops |
 
 ## Privacy
@@ -67,6 +67,7 @@ Manage permissions in Settings → 快捷键. On macOS 27.3 and later, System & 
 | Key | Action |
 | --- | --- |
 | <kbd>⌥</kbd> <kbd>A</kbd> | Show or hide the panel |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>E</kbd> | Process selected text via macOS Services. Shortcuts in the frontmost app take precedence |
 | <kbd>⌥</kbd> <kbd>S</kbd> | Translate text on screen |
 | <kbd>⌥</kbd> <kbd>D</kbd> | Translate in place: the paragraph under the pointer, again to turn it back; with <kbd>⇧</kbd>, the whole window |
 | <kbd>⌥</kbd> <kbd>F</kbd> | Improve and replace the selection; press again during generation to cancel |

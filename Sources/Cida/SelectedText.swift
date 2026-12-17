@@ -388,3 +388,23 @@ enum TextEditingCommand {
     }
   }
 }
+
+/// Receives selected text from apps supporting macOS Services (⇧⌘E) without
+/// Accessibility permission (`Design/spec/panel.md` §一).
+@MainActor
+final class SelectionService: NSObject {
+  private let receive: @MainActor (String) -> Bool
+  init(receive: @escaping @MainActor (String) -> Bool) { self.receive = receive }
+
+  @objc(processSelection:userData:error:)
+  dynamic func processSelection(
+    _ pasteboard: NSPasteboard, userData _: String?,
+    error: AutoreleasingUnsafeMutablePointer<NSString?>?
+  ) {
+    guard pasteboard.name != .general, let text = PasteboardSelectionCopier.copiedText(on: pasteboard) else {
+      error?.pointee = "请先选中要处理的文字"
+      return
+    }
+    if !receive(text) { error?.pointee = "辞达正忙，请稍后再试" }
+  }
+}

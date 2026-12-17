@@ -597,12 +597,13 @@ final class AppModel {
   /// selecting the same text again later brings it in again.
   /// Returns whether the selection was brought in.
   @discardableResult
-  func importSelection(_ selection: String?) -> Bool {
+  func importSelection(_ selection: String?, explicit: Bool = false) -> Bool {
     guard let selection else {
       lastImportedSelection = nil
       return false
     }
-    guard selection != lastImportedSelection else { return false }
+    // A Services command is an explicit submission, even for a previously cleared selection.
+    guard explicit || selection != lastImportedSelection else { return false }
     lastImportedSelection = selection
     replaceSource(with: selection)
     startGeneration()

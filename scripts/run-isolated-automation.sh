@@ -46,6 +46,8 @@ else
     "$app_path/Contents/Info.plist"
   /usr/bin/plutil -replace CFBundleName -string "辞达测试" \
     "$app_path/Contents/Info.plist"
+  # A temporary automation copy must never claim the installed app's text service.
+  /usr/bin/plutil -remove NSServices "$app_path/Contents/Info.plist"
   # The localized name (辞达) would hide the test name from the system.
   /bin/rm -rf "$app_path"/Contents/Resources/*.lproj(N)
 
