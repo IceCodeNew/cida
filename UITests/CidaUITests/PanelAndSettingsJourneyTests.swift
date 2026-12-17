@@ -1142,9 +1142,12 @@ final class PanelAndSettingsJourneyTests: CidaReleaseUITestCase {
     let captureChip = driver.app.buttons["settings-capture-shortcut"]
     XCTAssertEqual(captureChip.label, "截图翻译快捷键 ⌥ S")
     XCTAssertEqual(driver.app.buttons["settings-layer-shortcut"].label, "原处翻译快捷键 ⌥ D")
-    XCTAssertTrue(
-      driver.element(identifier: "settings-selection-access-granted").exists,
-      "The guest granted Accessibility, and the 权限 group reads it")
+    if #available(macOS 27.3, *) {
+      XCTAssertEqual(driver.app.buttons["settings-selection-access-request"].label, "管理权限")
+      XCTAssertFalse(driver.element(identifier: "settings-selection-access-granted").exists)
+    } else {
+      XCTAssertTrue(driver.element(identifier: "settings-selection-access-granted").exists)
+    }
     XCTAssertTrue(
       driver.element(identifier: "settings-capture-access-granted").exists,
       "The guest granted Screen Recording, and the 权限 group reads it")

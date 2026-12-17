@@ -851,6 +851,25 @@ final class TranslationLayerTests: XCTestCase {
     XCTAssertEqual(covering.map(\.number), [6])
   }
 
+  private var allowedLayerApps: Set<String> = []
+
+  func testLayerAccessChecksWindowOwnerAndFallsBackOnDenial() {
+    allowedLayerApps = ["com.apple.TextEdit"]
+    var missingAccessCalls = 0
+    let controller = TranslationLayerController(
+      settings: CidaSettings.init, service: ModelServiceClient(),
+      namespace: "test-\(UUID().uuidString)", persists: false,
+      selectionAccess: SystemPermission(
+        isGranted: { false }, request: { XCTFail("Layer checks must not prompt") },
+        checkApp: { [self] in allowedLayerApps.contains($0) }))
+    controller.onMissingAccess = { missingAccessCalls += 1 }
+    XCTAssertTrue(controller.allows("com.apple.TextEdit", notify: true))
+    XCTAssertFalse(controller.allows("com.apple.Notes", notify: true))
+    XCTAssertEqual(missingAccessCalls, 1)
+    allowedLayerApps.removeAll()
+    XCTAssertFalse(controller.allows("com.apple.TextEdit"))
+  }
+
   func testOnlyWindowsInFrontCoverAPaneAndWholeDisplayOverlaysDoNot() {
     let own = ProcessInfo.processInfo.processIdentifier
     let display = CGRect(x: 0, y: 0, width: 1512, height: 982)

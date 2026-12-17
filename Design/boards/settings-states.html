@@ -12,7 +12,7 @@
      --design-state values where one exists. -->
 <main class="board" data-board="settings-states">
   <div class="board-title">States — 设置</div>
-  <p class="caption">规则见 spec/settings.md。四个标签:模型 · 翻译 · 快捷键 · 通用;标题跟着标签,窗口 560 宽,高度随当前标签的内容,切换时顶边不动。「模型」页的各个状态在 configuration.html;这里的状态都是模型已就绪。除 settings-shortcuts-custom 外,两项权限都是未授权的「去授权」。实现侧 --design-state 与状态名相同。</p>
+  <p class="caption">规则见 spec/settings.md。四个标签:模型 · 翻译 · 快捷键 · 通用;标题跟着标签,窗口 560 宽,高度随当前标签的内容,切换时顶边不动。「模型」页的各个状态在 configuration.html;这里的状态都是模型已就绪。settings-shortcuts 展示 macOS 27.3 的逐应用授权,其余状态展示旧系统。实现侧 --design-state 与状态名相同。</p>
   <div class="states-grid">
     <figure><div class="state-label">模型 · 打开设置的默认页(settings)</div>
       <cida-settings state="settings"></cida-settings></figure>
@@ -33,8 +33,8 @@
       <cida-settings state="settings-language-editing" tab="translation" language="editing"></cida-settings></figure>
     <figure><div class="state-label">动作 · 编辑改进提示词(settings-prompt-editing)</div>
       <cida-settings state="settings-prompt-editing" tab="translation" editing="improve"></cida-settings></figure>
-    <figure><div class="state-label">快捷键 · 未授权(settings-shortcuts)</div>
-      <cida-settings state="settings-shortcuts" tab="shortcuts"></cida-settings></figure>
+    <figure><div class="state-label">快捷键 · macOS 27.3 按 App 授权(settings-shortcuts)</div>
+      <cida-settings state="settings-shortcuts" tab="shortcuts" grants="per-app"></cida-settings></figure>
     <figure><div class="state-label">快捷键 · 自定义快捷键 · 两项权限已开启(settings-shortcuts-custom)</div>
       <cida-settings state="settings-shortcuts-custom" tab="shortcuts" shortcut="custom" grants="all"></cida-settings></figure>
     <figure><div class="state-label">快捷键 · 只用截图翻译:显示辞达与原处翻译未设置(settings-shortcuts-unset)</div>

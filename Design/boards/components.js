@@ -147,25 +147,30 @@ class CidaSettings extends HTMLElement {
     // spec/settings.md §四: four recordable shortcuts; shortcut="unset" is someone who only
     // captures text, with 显示辞达 and 原处翻译 cleared.
     const unset = `<span class="link">恢复默认</span><span class="chip unset">未设置</span>`;
+    const perApp = is("grants", "per-app");
+    const panelCaption = "打开面板，授权后自动带入选中文字";
     const shortcut = is("shortcut", "recording")
       ? row("显示辞达", "⌫ 不设置 · Esc 取消", `<span class="chip recording">按下新组合…</span>`, "end")
       : is("shortcut", "custom")
-        ? row("显示辞达", "打开面板；选中文字会带入，按首项动作处理", `<span class="link">恢复默认</span><span class="chip">⌃ ⌥ T</span>`, "end spaced")
+        ? row("显示辞达", panelCaption, `<span class="link">恢复默认</span><span class="chip">⌃ ⌥ T</span>`, "end spaced")
         : is("shortcut", "unset")
-          ? row("显示辞达", "打开面板；选中文字会带入，按首项动作处理", unset, "end spaced")
-          : row("显示辞达", "打开面板；选中文字会带入，按首项动作处理", `<span class="chip${focus("shortcut")}">⌥ A</span>`, "end");
+          ? row("显示辞达", panelCaption, unset, "end spaced")
+          : row("显示辞达", panelCaption, `<span class="chip${focus("shortcut")}">⌥ A</span>`, "end");
     const capture = row("截图翻译", "框选屏幕文字并翻译", `<span class="chip">⌥ S</span>`, "end");
     const layerShortcut = is("shortcut", "unset")
-      ? row("原处翻译", "指着的段落换成译文，再按换回；加 ⇧ 翻译整个窗口", unset, "end spaced")
+      ? row("原处翻译", "授权后在原处翻译，加 ⇧ 翻译整窗。未授权时打开翻译面板", unset, "end spaced")
       : is("shortcut", "custom")
-        ? row("原处翻译", "指着的段落换成译文，再按换回；加 ⇧ 翻译整个窗口", `<span class="link">恢复默认</span><span class="chip">⌃ ⌥ ⌘ Space</span>`, "end spaced")
-        : row("原处翻译", "指着的段落换成译文，再按换回；加 ⇧ 翻译整个窗口", `<span class="chip">⌥ D</span>`, "end");
+        ? row("原处翻译", "授权后在原处翻译，加 ⇧ 翻译整窗。未授权时打开翻译面板", `<span class="link">恢复默认</span><span class="chip">⌃ ⌥ ⌘ Space</span>`, "end spaced")
+        : row("原处翻译", "授权后在原处翻译，加 ⇧ 翻译整窗。未授权时打开翻译面板", `<span class="chip">⌥ D</span>`, "end");
     const improvementShortcut = is("shortcut", "unset")
-      ? row("改进并替换", "改进选中文字，直接写回原处", unset, "end spaced")
-      : row("改进并替换", "改进选中文字，直接写回原处", `<span class="chip">⌥ F</span>`, "end");
-    // spec/settings.md §五: 已开启 once granted, otherwise 去授权.
+      ? row("改进并替换", "打开改进面板，授权后直接替换选中文字", unset, "end spaced")
+      : row("改进并替换", "打开改进面板，授权后直接替换选中文字", `<span class="chip">⌥ F</span>`, "end");
+    // spec/settings.md §五: 去授权 opens the corresponding privacy pane until granted.
     const permission = (title, caption) => row(title, caption,
       granted ? `<span class="status">已开启</span>` : `<span class="button">去授权</span>`, "end");
+    const access = perApp
+      ? row("系统与 App 保护覆盖", "若未列出辞达，点「＋」添加并选择控制范围", `<span class="button">管理权限</span>`, "end")
+      : permission("辅助功能", "带入选中文字 · 原处翻译 · 改进并替换");
     const launch = row("开机启动", "", `<span class="toggle${is("launch", "on") ? " on" : ""}${focus("launch")}"></span>`, "end");
     const updates = is("update", "available")
       ? row("更新", "新版本 1.1.0 可以安装", `<span class="button">安装…</span>`, "end")
@@ -236,7 +241,7 @@ class CidaSettings extends HTMLElement {
         <div class="group">${actions}</div>`,
       shortcuts: `
         <div class="group wide-caption"><h3>快捷键</h3>${shortcut}${capture}${layerShortcut}${improvementShortcut}</div>
-        <div class="group wide-caption"><h3>权限</h3>${permission("辅助功能", "带入选中文字 · 原处翻译 · 改进并替换")}${permission("屏幕录制", "截图翻译；也让原处翻译跟随滚动")}</div>`,
+        <div class="group wide-caption"><h3>权限</h3>${access}${permission("屏幕录制", "截图翻译；也让原处翻译跟随滚动")}</div>`,
       general: `
         <div class="group">${launch}${updates}${feedback}</div>
         <div class="footer"><span class="wordmark">辞达</span><small>1.0 · 辞达而已矣</small></div>`,

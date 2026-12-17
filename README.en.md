@@ -49,11 +49,11 @@ You need macOS 15 or newer and a language model service.
 
 Your API key never passes through the assistant: it asks you to copy the key and run one command that stores it in the Keychain. Cida speaks OpenAI Chat Completions, Responses and Anthropic Messages; a model running on your Mac (such as `http://127.0.0.1:8080`) needs no key. Cida is free; your provider charges for the requests.
 
-Two permissions are optional. Turn them on with 去授权 on the 快捷键 tab of Settings:
+Manage permissions in Settings → 快捷键. On macOS 27.3 and later, System & App Protection Override supports individual apps or the entire Mac.
 
 | Permission | With it | Without it |
 | --- | --- | --- |
-| Accessibility | <kbd>⌥</kbd> <kbd>A</kbd> imports selections; <kbd>⌥</kbd> <kbd>D</kbd> translates in place; <kbd>⌥</kbd> <kbd>F</kbd> improves and replaces | Copy with <kbd>⌘</kbd> <kbd>C</kbd>, then paste into the panel; no in-place translation or selection replacement |
+| Accessibility / System & App Protection Override | <kbd>⌥</kbd> <kbd>A</kbd> imports selections; <kbd>⌥</kbd> <kbd>D</kbd> translates in place; <kbd>⌥</kbd> <kbd>F</kbd> improves and replaces | ⌥A opens the panel, ⌥D and ⇧⌥D open Translate, and ⌥F opens Improve |
 | Screen Recording | <kbd>⌥</kbd> <kbd>S</kbd> translates text on screen; in-place translations can follow vertical scrolling | No screenshot translation; in-place translations return after scrolling stops |
 
 ## Privacy

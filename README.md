@@ -47,11 +47,11 @@
 
 API Key 不经过助手：它会请你复制 Key 后运行一条命令，Key 直接存进钥匙串。支持 OpenAI Chat Completions、Responses 与 Anthropic Messages 三种接口，在本机运行的模型（例如 `http://127.0.0.1:8080`）不需要 Key。辞达本身免费，模型调用按服务商的价格计费。
 
-两个权限都是可选的，在设置的「快捷键」页点「去授权」即可开启：
+权限可在「设置 → 快捷键」中管理。macOS 27.3 起，「系统与 App 保护覆盖」可选指定 App 或整台 Mac。
 
 | 权限 | 开启后 | 不开启时 |
 | --- | --- | --- |
-| 辅助功能 | 按 <kbd>⌥</kbd> <kbd>A</kbd> 带入选区；<kbd>⌥</kbd> <kbd>D</kbd> 原处翻译；<kbd>⌥</kbd> <kbd>F</kbd> 改进并替换 | 先 <kbd>⌘</kbd> <kbd>C</kbd>，再在面板里 <kbd>⌘</kbd> <kbd>V</kbd>；原处翻译和改进并替换不可用 |
+| 辅助功能 / 系统与 App 保护覆盖 | 按 <kbd>⌥</kbd> <kbd>A</kbd> 带入选区；<kbd>⌥</kbd> <kbd>D</kbd> 原处翻译；<kbd>⌥</kbd> <kbd>F</kbd> 改进并替换 | ⌥A 打开面板，⌥D 和 ⇧⌥D 打开翻译，⌥F 打开改进 |
 | 屏幕录制 | 用 <kbd>⌥</kbd> <kbd>S</kbd> 截图翻译；原处译文可跟随纵向滚动 | 截图翻译不可用；原处译文在滚动停止后重新定位 |
 
 ## 隐私

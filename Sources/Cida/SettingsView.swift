@@ -852,10 +852,10 @@ private struct GlobalShortcutRow: View {
     }
     if feedback == .rejected { return "这个组合已被占用，换一个" }
     switch action {
-    case .showPanel: return "打开面板；选中文字会带入，按首项动作处理"
+    case .showPanel: return "打开面板，授权后自动带入选中文字"
     case .captureText: return "框选屏幕文字并翻译"
-    case .translationLayer: return "指着的段落换成译文，再按换回；加 ⇧ 翻译整个窗口"
-    case .improveSelection: return "改进选中文字，直接写回原处"
+    case .translationLayer: return "授权后在原处翻译，加 ⇧ 翻译整窗。未授权时打开翻译面板"
+    case .improveSelection: return "打开改进面板，授权后直接替换选中文字"
     }
   }
 
@@ -964,8 +964,13 @@ private struct AccessibilityPermissionRow: View {
 
   var body: some View {
     PermissionRow(
-      title: "辅助功能", caption: "带入选中文字 · 原处翻译 · 改进并替换", isGranted: model.isSelectionAccessGranted,
-      request: model.requestSelectionAccess, identifier: "settings-selection-access"
+      title: model.usesPerAppAccess ? "系统与 App 保护覆盖" : "辅助功能",
+      caption: model.usesPerAppAccess
+        ? (model.isSelectionAccessGranted ? "已允许控制整台 Mac 和所有 App" : "若未列出辞达，点「＋」添加并选择控制范围")
+        : "带入选中文字 · 原处翻译 · 改进并替换",
+      isGranted: !model.usesPerAppAccess && model.isSelectionAccessGranted,
+      request: model.requestSelectionAccess, identifier: "settings-selection-access",
+      buttonTitle: model.usesPerAppAccess ? "管理权限" : "去授权"
     )
     // The system does not say when the permission changes for this process;
     // re-read it when the user comes back to the window and when the list of
@@ -1009,13 +1014,14 @@ private struct ScreenRecordingPermissionRow: View {
   }
 }
 
-/// 已开启 once granted, otherwise 去授权, which asks the system.
+/// Per-app access always has a management button, even after a grant.
 private struct PermissionRow: View {
   let title: String
   let caption: String
   let isGranted: Bool
   let request: () -> Void
   let identifier: String
+  var buttonTitle = "去授权"
 
   var body: some View {
     SettingsRow(title: title, caption: caption, alignment: .trailing, expandsLabel: true) {
@@ -1026,7 +1032,7 @@ private struct PermissionRow: View {
           .frame(height: 30)
           .accessibilityIdentifier("\(identifier)-granted")
       } else {
-        Button("去授权", action: request)
+        Button(buttonTitle, action: request)
           .buttonStyle(SettingsBorderedButtonStyle())
           .settingsKeyboardFocus()
           .accessibilityIdentifier("\(identifier)-request")

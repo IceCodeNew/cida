@@ -317,15 +317,16 @@ struct ModeSegmentedControl: View {
   }
 
   private var segments: some View {
-    PanelSegmentedControl(
-      titles: model.settings.actions.map(\.name),
-      selected: model.settings.actions.firstIndex(where: { $0.id == model.mode }) ?? 0,
-      identifiers: model.settings.actions.map { "action-\($0.id.rawValue)" },
+    let actions = model.panelActions
+    return PanelSegmentedControl(
+      titles: actions.map(\.name),
+      selected: actions.firstIndex(where: { $0.id == model.mode }) ?? 0,
+      identifiers: actions.map { "action-\($0.id.rawValue)" },
       isEnabled: isEnabled,
-      onSelect: { model.setMode(model.settings.actions[$0].id) },
+      onSelect: { model.setMode(actions[$0].id) },
       accessory: { index in
         // Only 翻译 has an object: the language a source in my language goes into.
-        if model.settings.actions[index].id == .translate {
+        if actions[index].id == .translate {
           PanelForeignLanguage(model: model)
         }
       }

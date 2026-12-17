@@ -22,6 +22,7 @@ final class TranslationLayerController {
   private var monitors: [Any] = []
   private var activationObserver: NSObjectProtocol?
   private var discovering = false
+  private let selectionAccess: SystemPermission
   private var enabledTrees: Set<pid_t> = []
   /// Everything the layer says (§五 提示胶囊).
   private lazy var hints = CidaHintPanel()
@@ -29,11 +30,13 @@ final class TranslationLayerController {
   private var shownFailure: LayerTranslationError?
   private lazy var outline = LayerOutlinePanel()
   var lifecycleLog: ((String) -> Void)?
+  var onMissingAccess: (() -> Void)?
 
   init(
     settings: @escaping () -> CidaSettings, service: any TextProcessingService, namespace: String,
-    persists: Bool
+    persists: Bool, selectionAccess: SystemPermission = .accessibility
   ) {
+    self.selectionAccess = selectionAccess
     self.settings = settings
     self.service = service
     self.namespace = namespace
@@ -60,9 +63,11 @@ final class TranslationLayerController {
       let running = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
       MainActor.assumeIsolated {
         self?.frontApplicationChanged(to: running?.processIdentifier)
-        // Chromium and Electron build their tree about two seconds after being asked; asking
-        // when they come to the front saves that wait on the first ⌥D (§二 提前读取).
-        if let running, let application = LayerApplication(running) { self?.enableTree(of: application) }
+        // Reserve eager Chromium/Electron tree setup for the legacy global grant;
+        // on 27.3 a per-app check can reach the system authorization agent.
+        if let self, !self.selectionAccess.usesPerAppAccess, let running,
+          let application = LayerApplication(running), self.allows(application.bundleIdentifier)
+        { self.enableTree(of: application) }
         self?.discover()
       }
     }
@@ -82,6 +87,7 @@ final class TranslationLayerController {
     activationObserver = nil
     for session in sessions { session.close() }
     sessions = []
+    enabledTrees.removeAll()
     hints.hide()
   }
 
@@ -98,9 +104,10 @@ final class TranslationLayerController {
       hint("这里没有可以翻译的文字")
       return
     }
+    guard allows(application.bundleIdentifier, notify: true) else { return }
     enableTree(of: application)
     // A pane already in use answers from its last read, so a repeated press is instant.
-    for session in sessions where session.application.processIdentifier == application.processIdentifier
+    for session in sessions where !session.isFinished && session.application.processIdentifier == application.processIdentifier
       && session.paneFrame.contains(point)
     {
       if let outcome = session.toggleParagraph(at: point) {
@@ -115,6 +122,7 @@ final class TranslationLayerController {
   }
 
   private func applyFoundParagraph(_ found: LayerParagraphFinder.Result, application: LayerApplication, at point: CGPoint) {
+    guard allows(application.bundleIdentifier, notify: true) else { return }
     guard case .paragraph(let block, let node, let pane, let window, let site) = found else {
       let readsText = if case .nothing(let readsText) = found { readsText } else { true }
       if readsText {
@@ -158,6 +166,7 @@ final class TranslationLayerController {
       hint("这里没有可以翻译的窗口")
       return
     }
+    guard allows(application.bundleIdentifier, notify: true) else { return }
     enableTree(of: application)
     let bounds = info.bounds
     Task.detached(priority: .userInitiated) {
@@ -171,6 +180,7 @@ final class TranslationLayerController {
   }
 
   private func applyWindowToggle(application: LayerApplication, site: String?, bounds: CGRect) {
+    guard allows(application.bundleIdentifier, notify: true) else { return }
     let frame = LayerScreenGeometry.appKitRect(fromTopLeft: bounds)
     let matching = windowRules.filter { $0.applies(to: application.bundleIdentifier, site: site) }
     if !matching.isEmpty {
@@ -243,6 +253,16 @@ final class TranslationLayerController {
     application.enableAccessibilityTree()
   }
 
+  func allows(_ bundle: String, notify: Bool = false) -> Bool {
+    if selectionAccess.allowsAccess(to: bundle) { return true }
+    for session in sessions where !session.isFinished && session.application.bundleIdentifier == bundle {
+      enabledTrees.remove(session.application.processIdentifier)
+      session.close()
+    }
+    if notify { onMissingAccess?() }
+    return false
+  }
+
   // MARK: Loop
 
   private func step() {
@@ -250,6 +270,7 @@ final class TranslationLayerController {
     if tickCount % 30 == 1 { discover() }
     // Nothing to follow: no window list, no pointer.
     guard !sessions.isEmpty else { return }
+    if tickCount % 10 == 1 { for bundle in Set(sessions.map(\.application.bundleIdentifier)) { _ = allows(bundle) } }
     // Every tick (about 0.6 ms): a window back in place, as Stage Manager brings it from the
     // strip, shows its translations within a tick of landing.
     windows = LayerWindowInfo.onScreen()
@@ -304,6 +325,7 @@ final class TranslationLayerController {
     let applications = NSWorkspace.shared.runningApplications
       .filter { $0.bundleIdentifier.map(bundles.contains) ?? false && !$0.isHidden }
       .compactMap(LayerApplication.init)
+      .filter { allows($0.bundleIdentifier) }
     applications.forEach(enableTree(of:))
     let inUse = sessions.map { (pid: $0.application.processIdentifier, pane: $0.pane) }
     Task.detached(priority: .utility) {
@@ -335,7 +357,8 @@ final class TranslationLayerController {
     discovering = false
     // ⌥⇧D may have stopped a window while this search ran; only what is still on counts.
     let found = discovered.filter { item in
-      windowRules.contains { $0.applies(to: item.application.bundleIdentifier, site: item.site) }
+      allows(item.application.bundleIdentifier)
+        && windowRules.contains { $0.applies(to: item.application.bundleIdentifier, site: item.site) }
     }
     for session in sessions where session.translatesAll
       && !found.contains(where: { $0.pane.isSameElement(as: session.pane) })
@@ -803,7 +826,8 @@ final class LayerPaneSession {
         guard let self, !isFinished, generation == captureGeneration else { return }
         receiveMotion(update)
       }
-      guard !isFinished, generation == captureGeneration, frame == paneFrame else {
+      guard !isFinished, generation == captureGeneration, frame == paneFrame,
+        owner.allows(application.bundleIdentifier) else {
         capture?.stop()
         return
       }
@@ -878,7 +902,7 @@ final class LayerPaneSession {
   // MARK: Paragraphs
 
   func read() {
-    guard !isReading else { return }
+    guard !isFinished, !isReading, owner.allows(application.bundleIdentifier) else { return }
     isReading = true
     needsRead = false
     let pane = pane
@@ -907,7 +931,7 @@ final class LayerPaneSession {
     revision: Int, frame: CGRect, blocks newBlocks: [LayerBlock], nodes: [AccessibilityLayerNode], automatic: Set<Int>
   ) {
     isReading = false
-    guard !isFinished else { return }
+    guard !isFinished, owner.allows(application.bundleIdentifier) else { return }
     guard revision == motionRevision, isStill, windowsSettle == nil else {
       needsRead = true
       return
@@ -976,11 +1000,12 @@ final class LayerPaneSession {
     }
     translating = Task { [weak self] in
       for (target, batch) in batches {
+        guard let self, !Task.isCancelled, !isFinished, owner.allows(application.bundleIdentifier) else { return }
         let context = LayerTranslationContext(settings: settings, target: target)
         do {
           let translated = try await LayerTranslationRequest.translate(
             batch, into: target, settings: settings, service: service)
-          guard let self, !Task.isCancelled else { return }
+          guard !Task.isCancelled, !isFinished, owner.allows(application.bundleIdentifier) else { return }
           for (source, translation) in zip(batch, translated) {
             owner.translations.store(translation, for: source, in: context)
           }
@@ -990,7 +1015,7 @@ final class LayerPaneSession {
           return
         } catch {
           // A cancelled request may fail with its transport's own error.
-          guard let self, !Task.isCancelled else { return }
+          guard !Task.isCancelled, !isFinished, owner.allows(application.bundleIdentifier) else { return }
           failure = error as? LayerTranslationError ?? .mismatchedReply
           owner.log("layer-translation-failed")
           break

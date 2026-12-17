@@ -1,5 +1,7 @@
 import AppKit
+import ApplicationServices
 import XCTest
+import os
 
 @testable import Cida
 
@@ -94,6 +96,52 @@ final class SelectionImportTests: XCTestCase {
     XCTAssertEqual(second.phase, .stopped)
   }
 
+  func testDeniedAndMidReadRevocationPreventCopyAndDiscardText() async {
+    let targetPID = OSAllocatedUnfairLock<pid_t?>(initialState: nil)
+    let copier = RecordingCopier(copied: "fallback")
+    let deniedSource = AccessibilitySelectedTextSource(
+      targetPID: { targetPID.withLock { $0 } },
+      readSelection: { _ in XCTFail("Denied target must not read AX"); return .withheld })
+    let denied = await SelectedText.read(from: deniedSource, copyingWith: copier)
+    XCTAssertNil(denied)
+
+    targetPID.withLock { $0 = 99999 }
+    let switchedSource = AccessibilitySelectedTextSource(
+      targetPID: { targetPID.withLock { $0 } },
+      readSelection: { _ in
+        targetPID.withLock { $0 = 99998 }
+        return .nothingSelected(elementText: nil)
+      })
+    let switched = await SelectedText.read(from: switchedSource, copyingWith: copier)
+    XCTAssertNil(switched)
+    XCTAssertEqual(copier.copies, 0)
+
+    targetPID.withLock { $0 = 99999 }
+    let pasteboard = privatePasteboard()
+    let revokedCopier = PasteboardSelectionCopier(
+      pasteboardName: pasteboard.name, targetPID: { targetPID.withLock { $0 } }
+    ) { _ in
+      pasteboard.clearContents()
+      pasteboard.setString("private", forType: .string)
+      targetPID.withLock { $0 = nil }
+      return true
+    }
+    let copied = await SelectedText.read(
+      from: FixedSelectedTextSource(answer: .nothingSelected(elementText: nil)),
+      copyingWith: revokedCopier)
+    XCTAssertNil(copied)
+  }
+
+  func testFallbackModeShowsHiddenBuiltInActionWithoutChangingSettings() {
+    var settings = CidaSettings()
+    settings.actions.removeAll { $0.id == .improve }
+    let model = AppModel(inputText: "draft", settings: settings, service: RecordingStreamingService())
+    model.setMode(.improve, animated: false)
+    XCTAssertTrue(model.panelActions.contains { $0.id == .improve })
+    XCTAssertEqual(model.inputText, "draft")
+    XCTAssertEqual(model.settings.actions, settings.actions)
+  }
+
   func testSelectionReadGivesUpAtTheSourceDeadline() async {
     let clock = ContinuousClock()
     let startedAt = clock.now
@@ -122,6 +170,13 @@ final class SelectionImportTests: XCTestCase {
       from: FixedSelectedTextSource(answer: .withheld), copyingWith: copier)
     XCTAssertNil(withheld)
     XCTAssertEqual(copier.copies, 0, "A password field or Cida itself is never copied")
+
+    for error in [AXError.apiDisabled, .cannotComplete] {
+      let denied = await SelectedText.read(
+        from: FixedSelectedTextSource(answer: .unreadable(error)), copyingWith: copier)
+      XCTAssertNil(denied)
+    }
+    XCTAssertEqual(copier.copies, 0)
 
     let unreadable = await SelectedText.read(
       from: FixedSelectedTextSource(answer: .unreadable(.attributeUnsupported)), copyingWith: copier)
@@ -164,7 +219,8 @@ final class SelectionImportTests: XCTestCase {
     pasteboard.clearContents()
     pasteboard.writeObjects([first, second])
 
-    let copier = PasteboardSelectionCopier(pasteboardName: pasteboard.name) {
+    let copier = PasteboardSelectionCopier(pasteboardName: pasteboard.name, targetPID: { 99999 }) { pid in
+      XCTAssertEqual(pid, 99999)
       pasteboard.clearContents()
       pasteboard.setString("  the selection \n", forType: .string)
       return true
@@ -189,8 +245,8 @@ final class SelectionImportTests: XCTestCase {
     let changeCount = pasteboard.changeCount
 
     let copier = PasteboardSelectionCopier(
-      copyDeadline: .milliseconds(50), pasteboardName: pasteboard.name
-    ) { true }
+      copyDeadline: .milliseconds(50), pasteboardName: pasteboard.name, targetPID: { 99999 }
+    ) { _ in true }
     let copied = await copier.copySelection()
 
     XCTAssertNil(copied)
@@ -202,7 +258,7 @@ final class SelectionImportTests: XCTestCase {
     let pasteboard = privatePasteboard()
     pasteboard.clearContents()
 
-    let copier = PasteboardSelectionCopier(pasteboardName: pasteboard.name) {
+    let copier = PasteboardSelectionCopier(pasteboardName: pasteboard.name, targetPID: { 99999 }) { _ in
       pasteboard.clearContents()
       pasteboard.writeObjects([URL(fileURLWithPath: "/tmp/report.txt") as NSURL])
       return true
@@ -219,8 +275,9 @@ final class SelectionImportTests: XCTestCase {
     pasteboard.setString("what the user copied", forType: .string)
 
     let copier = PasteboardSelectionCopier(
-      copyDeadline: .milliseconds(30), lateCopyWindow: .seconds(1), pasteboardName: pasteboard.name
-    ) {
+      copyDeadline: .milliseconds(30), lateCopyWindow: .seconds(1), pasteboardName: pasteboard.name,
+      targetPID: { 99999 }
+    ) { _ in
       Task { @MainActor in
         try? await Task.sleep(for: .milliseconds(120))
         pasteboard.clearContents()
@@ -242,7 +299,7 @@ final class SelectionImportTests: XCTestCase {
     pasteboard.setString("what the user copied", forType: .string)
     let changeCount = pasteboard.changeCount
 
-    let copier = PasteboardSelectionCopier(pasteboardName: pasteboard.name) { false }
+    let copier = PasteboardSelectionCopier(pasteboardName: pasteboard.name, targetPID: { 99999 }) { _ in false }
     let copied = await copier.copySelection()
 
     XCTAssertNil(copied, "Secure input is on")

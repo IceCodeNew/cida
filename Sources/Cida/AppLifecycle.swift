@@ -76,8 +76,11 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
     )
   }()
   private var configurationChangeObserver: NSObjectProtocol?
-  private let selectedTextSource = AccessibilitySelectedTextSource()
-  private let selectionCopier = PasteboardSelectionCopier()
+  private lazy var selectionTargetPID: @MainActor @Sendable () -> pid_t? = {
+    [access = launchOptions.selectionAccess] in SelectedText.authorizedFrontmostPID(using: access)
+  }
+  private lazy var selectedTextSource = AccessibilitySelectedTextSource(targetPID: selectionTargetPID)
+  private lazy var selectionCopier = PasteboardSelectionCopier(targetPID: selectionTargetPID)
   private let screenCaptureSource = SystemScreenCaptureSource()
 
   private var panelController: PanelController?
@@ -344,14 +347,17 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
   private func handleImprovementShortcut() {
     guard !isCapturing, !isReadingSelection else { return }
     if selectionImprovement.isRunning { selectionImprovement.cancel(); return }
-    model.refreshSelectionAccess()
-    guard model.isSelectionAccessGranted else {
-      model.requestSelectionAccess()
+    guard panelController?.isVisible != true, !IsSecureEventInputEnabled(),
+      let target = NSWorkspace.shared.frontmostApplication, !target.isTerminated,
+      target.processIdentifier != ProcessInfo.processInfo.processIdentifier
+    else { return }
+    guard launchOptions.selectionAccess.allowsAccess(to: target.bundleIdentifier) else {
+      presentPanel(action: .improve)
       return
     }
     recoverAPIKeyIfNeeded()
     guard !model.needsModelConfiguration else { showPanel(); return }
-    guard panelController?.isVisible != true else { return }
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else { return }
     improvementScreen = PanelController.activeScreen()
     selectionImprovement.trigger(settings: model.settings)
   }
@@ -418,24 +424,18 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
       settings: { [weak self] in self?.model.settings ?? CidaSettings() },
       service: launchOptions.textProcessingService,
       namespace: launchOptions.settingsStorageNamespace,
-      persists: launchOptions.persistsSettings)
+      persists: launchOptions.persistsSettings,
+      selectionAccess: launchOptions.selectionAccess)
+    controller.onMissingAccess = { [weak self] in self?.presentPanel(action: .translate) }
     controller.lifecycleLog = { [weak self] event in self?.lifecycleLog?.record(event) }
     controller.start()
     translationLayer = controller
   }
 
-  /// The layer shortcut (`Design/spec/translation-layer.md` §二, §三): the paragraph under
-  /// the pointer turns into its translation and back; with ⇧, the whole window. Without the
-  /// Accessibility permission it asks for it instead, and without a model service it shows
-  /// the panel's welcome.
+  /// The layer checks the window owner under the pointer.
   private func handleLayerShortcut(wholeWindow: Bool) {
     guard let translationLayer, !isCapturing, !isReadingSelection else { return }
     selectionImprovement.dismiss()
-    model.refreshSelectionAccess()
-    guard model.isSelectionAccessGranted else {
-      model.requestSelectionAccess()
-      return
-    }
     // The request may need the Keychain key, which the first show recovers.
     recoverAPIKeyIfNeeded()
     // The welcome says what to do, as it does for ⌥A and ⌥S (`spec/lifecycle.md` §三).
@@ -1107,6 +1107,9 @@ private struct LaunchOptions {
   }
 
   var selectionAccess: SystemPermission {
+    if usesDesignFixtures, designState == .settingsShortcuts {
+      return SystemPermission(isGranted: { false }, request: {}, checkApp: { _ in false })
+    }
     if usesDesignFixtures { return .fixed(granted: designState == .settingsShortcutsCustom) }
     return automationDeniesPermissions ? .fixed(granted: false) : .accessibility
   }

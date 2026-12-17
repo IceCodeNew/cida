@@ -159,8 +159,8 @@ final class AppModel {
   /// by the global shortcut); the editor then drops whatever it holds,
   /// including a large virtual document.
   private(set) var inputReplacementRevision = 0
-  /// Whether the Accessibility permission lets the global shortcut read the
-  /// frontmost application's selection.
+  var usesPerAppAccess: Bool { selectionAccess.usesPerAppAccess }
+  /// On 27.3 the Settings indicator represents the all-applications grant.
   private(set) var isSelectionAccessGranted: Bool
   /// Whether the Screen Recording permission lets the capture shortcut
   /// freeze the screen.
@@ -273,7 +273,7 @@ final class AppModel {
     checkService = checkModelService
     recordCheck = recordModelServiceCheck
     self.pasteboard = pasteboard
-    isSelectionAccessGranted = selectionAccess.isGranted()
+    isSelectionAccessGranted = selectionAccess.usesPerAppAccess ? false : selectionAccess.isGranted()
     isCaptureAccessGranted = captureAccess.isGranted()
     isSourceInMyLanguage = Self.isInMyLanguage(inputText, settings: settings)
   }
@@ -357,6 +357,14 @@ final class AppModel {
     guard mode != newMode else { return }
     animatesForeignLanguageChange = animated
     mode = newMode
+  }
+
+  /// A shortcut can still open a built-in action hidden from the normal bar.
+  var panelActions: [TextAction] {
+    guard !settings.actions.contains(where: { $0.id == mode }),
+      let requested = TextAction.builtIns.first(where: { $0.id == mode })
+    else { return settings.actions }
+    return settings.actions + [requested]
   }
 
   /// Tab: the next action. While a request runs the action choice is dimmed and

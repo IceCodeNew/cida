@@ -69,6 +69,16 @@ enum SelectedText {
     return trimmed
   }
 
+  @MainActor
+  static func authorizedFrontmostPID(using access: SystemPermission = .accessibility) -> pid_t? {
+    guard !IsSecureEventInputEnabled(),
+      let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated,
+      app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+      access.allowsAccess(to: app.bundleIdentifier)
+    else { return nil }
+    return app.processIdentifier
+  }
+
   /// Reads the selection through `source`, and copies it through `copier`
   /// when the focused element has none to give. `record` hears how the
   /// selection was found.
@@ -85,7 +95,7 @@ enum SelectedText {
     switch answer {
     case .selection(let selection):
       return selection
-    case .withheld:
+    case .withheld, .unreadable(.apiDisabled), .unreadable(.cannotComplete):
       return nil
     case .unreadable:
       elementText = nil
@@ -136,6 +146,8 @@ enum SelectedText {
 /// Reads the focused element of the frontmost application through the
 /// Accessibility API.
 struct AccessibilitySelectedTextSource: SelectedTextSource {
+  var targetPID: @MainActor @Sendable () -> pid_t? = { SelectedText.authorizedFrontmostPID() }
+  var readSelection: @Sendable (pid_t) -> SelectionAnswer = readSelection(of:)
   var readDeadline: Duration { .milliseconds(150) }
 
   /// Each Accessibility message gets at most this long; the read deadline
@@ -144,19 +156,14 @@ struct AccessibilitySelectedTextSource: SelectedTextSource {
 
   @MainActor
   func currentSelection() async -> SelectionAnswer {
-    guard
-      AXIsProcessTrusted(),
-      let application = NSWorkspace.shared.frontmostApplication,
-      application.processIdentifier != ProcessInfo.processInfo.processIdentifier
-    else {
-      return .withheld
-    }
-    let processIdentifier = application.processIdentifier
-    return await withCheckedContinuation { continuation in
+    guard let pid = targetPID() else { return .withheld }
+    let read = readSelection
+    let answer = await withCheckedContinuation { continuation in
       DispatchQueue.global(qos: .userInteractive).async {
-        continuation.resume(returning: Self.readSelection(of: processIdentifier))
+        continuation.resume(returning: read(pid))
       }
     }
+    return !Task.isCancelled && targetPID() == pid ? answer : .withheld
   }
 
   private static func readSelection(of processIdentifier: pid_t) -> SelectionAnswer {
@@ -164,8 +171,9 @@ struct AccessibilitySelectedTextSource: SelectedTextSource {
     AXUIElementSetMessagingTimeout(application, messagingTimeout)
     // Electron applications build their accessibility tree only for clients
     // that ask for it; the first read after this may still find nothing.
-    AXUIElementSetAttributeValue(
+    let manual = AXUIElementSetAttributeValue(
       application, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    guard manual != .apiDisabled, manual != .cannotComplete else { return .withheld }
 
     var focusedValue: CFTypeRef?
     let focusedError = AXUIElementCopyAttributeValue(
@@ -226,15 +234,18 @@ struct PasteboardSelectionCopier: SelectionCopier {
   /// How long a copy that arrives after the deadline is still put back.
   var lateCopyWindow: Duration = .seconds(1)
   var pasteboardName: NSPasteboard.Name = .general
+  var targetPID: @MainActor @Sendable () -> pid_t? = { SelectedText.authorizedFrontmostPID() }
   /// Sends the copy command; false when it could not be sent.
-  var postCopyCommand: @MainActor @Sendable () -> Bool = TextEditingCommand.copy
+  var postCopyCommand: @MainActor @Sendable (pid_t) -> Bool = { TextEditingCommand.post(character: "c", to: $0) }
 
   @MainActor
   func copySelection() async -> String? {
+    guard let pid = targetPID() else { return nil }
     let pasteboard = NSPasteboard(name: pasteboardName)
     let snapshot = PasteboardSnapshot(of: pasteboard)
     let changeCount = pasteboard.changeCount
-    guard postCopyCommand() else { return nil }
+    // Reading promised pasteboard data may have taken us into another app.
+    guard targetPID() == pid, postCopyCommand(pid) else { return nil }
 
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: copyDeadline)
@@ -251,17 +262,21 @@ struct PasteboardSelectionCopier: SelectionCopier {
     }
     let text = Self.copiedText(on: pasteboard)
     snapshot.restore(to: pasteboard)
-    return text
+    return targetPID() == pid ? text : nil
   }
 
-  /// Only text counts: files copied in Finder also carry their names as
-  /// text, and an image is not a selection to translate.
+  /// Only non-sensitive text counts: files copied in Finder also carry their names as
+  /// text, and password managers mark concealed/sensitive pasteboard items.
   @MainActor
   static func copiedText(on pasteboard: NSPasteboard) -> String? {
-    let copiesFiles = pasteboard.canReadObject(
-      forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-    guard !copiesFiles else { return nil }
-    return SelectedText.normalized(pasteboard.string(forType: .string))
+    let excluded: Set<NSPasteboard.PasteboardType> = [
+      .fileURL, .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.SensitiveType"),
+    ]
+    guard let types = pasteboard.types, excluded.isDisjoint(with: types),
+      !pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]),
+      let type = pasteboard.availableType(from: [.string, .init("public.plain-text")])
+    else { return nil }
+    return SelectedText.normalized(pasteboard.string(forType: type))
   }
 
   /// A slow application may copy after the deadline. One change within the
@@ -319,17 +334,10 @@ struct PasteboardSnapshot {
 
 /// Copy and paste with explicit modifiers and the current keyboard layout.
 enum TextEditingCommand {
-  /// Posts ⌘C with only ⌘ held: the user is still holding the shortcut's ⌥,
-  /// and ⌥⌘C is a different command (Finder's Copy as Pathname). Nothing is
-  /// posted while secure input is on, when keystrokes are not meant to be
-  /// seen or synthesized.
+  /// Posts `character` with only ⌘ held (never while secure input is on) to `processIdentifier`,
+  /// avoiding stray ⌥ from the shortcut and preventing delivery after a focus change.
   @MainActor
-  static func copy() -> Bool {
-    post(character: "c")
-  }
-
-  @MainActor
-  static func post(character: Character, to processIdentifier: pid_t? = nil) -> Bool {
+  static func post(character: Character, to processIdentifier: pid_t) -> Bool {
     guard !IsSecureEventInputEnabled() else { return false }
     let source = CGEventSource(stateID: .privateState)
     let keyCode = CGKeyCode(keyCode(typing: character) ?? (character == "v" ? kVK_ANSI_V : kVK_ANSI_C))
@@ -341,13 +349,8 @@ enum TextEditingCommand {
     }
     down.flags = .maskCommand
     up.flags = .maskCommand
-    if let processIdentifier {
-      down.postToPid(processIdentifier)
-      up.postToPid(processIdentifier)
-    } else {
-      down.post(tap: .cgSessionEventTap)
-      up.post(tap: .cgSessionEventTap)
-    }
+    down.postToPid(processIdentifier)
+    up.postToPid(processIdentifier)
     return true
   }
 

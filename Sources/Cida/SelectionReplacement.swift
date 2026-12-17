@@ -111,11 +111,8 @@ final class AccessibilitySelectionTarget: SelectionReplacementTarget {
   }
 
   static func capture() -> AccessibilitySelectionTarget? {
-    guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
-      let frontmost = NSWorkspace.shared.frontmostApplication,
-      frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier
-    else { return nil }
-    let app = AXUIElementCreateApplication(frontmost.processIdentifier)
+    guard let pid = SelectedText.authorizedFrontmostPID() else { return nil }
+    let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.03)
     AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     guard let element = focusedElement(in: app),
@@ -124,12 +121,11 @@ final class AccessibilitySelectionTarget: SelectionReplacementTarget {
       SelectedText.normalized(text) != nil
     else { return nil }
     return AccessibilitySelectionTarget(
-      text: text, processIdentifier: frontmost.processIdentifier, application: app, element: element)
+      text: text, processIdentifier: pid, application: app, element: element)
   }
 
   var isCurrent: Bool {
-    guard !invalidated, editable, !IsSecureEventInputEnabled(),
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == processIdentifier,
+    guard !invalidated, editable, SelectedText.authorizedFrontmostPID() == processIdentifier,
       let current = Self.focusedElement(in: application), CFEqual(current, element),
       let originalRange, let originalValue,
       originalRange.location <= (originalValue as NSString).length,
